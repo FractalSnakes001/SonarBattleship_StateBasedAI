@@ -5,6 +5,7 @@ import battleship.engine.Action;
 import battleship.engine.Config;
 import battleship.engine.GameView;
 import battleship.engine.Placement;
+import battleship.belief.Result; // (S) I added this one maybe it's not needed, but I used it(/S)
 
 import java.util.HashMap;
 import java.util.Map;
@@ -132,3 +133,96 @@ public final class AI {
         return Action.fire(0, 0);
     }
 }
+
+
+
+/* (S) - very basic still recursive, and only looks at immediate result (btw works great too bad it's not what we need)
+If you want to execute it, comment the class above, uncomment this one (cmd + / for both actions) and change the name  "AI_S" to just "AI",
+I made extra precautions so that no one would confuse the classes accidentally
+   (/S)
+*/
+
+// public final class AI_S {
+
+//     /** Number of our own attacks the search looks ahead. 1 = look only at the immediate result of an attack. */
+//     private static final int DEPTH = 1;
+
+//     /** Value of a belief state in which every enemy boat is sunk. */
+//     private static final double WIN_VALUE = 1_000_000;
+
+//     // ------------------------------------------------------------------ placement currently random
+//     public Placement placeBoats(Config cfg, Random rnd) {
+//         return Placement.random(cfg, rnd);
+//     }
+
+//     // ------------------------------------------------------------------ main entry point
+
+//     /**
+//      * Step 1 only: the best attack found by the AND-OR search. No silent move is added.
+//      */
+//     public Action findNextMove(GameView view, BeliefState beliefState, BeliefState opponentBeliefState) {
+//         Action best = null;
+//         double bestValue = Double.NEGATIVE_INFINITY;
+
+//         // Root = OR node: try every attack, keep the one with the highest AND value.
+//         for (Action attack : beliefState.getAttacks()) {
+//             double v = andValue(beliefState, attack, DEPTH);
+//             if (v > bestValue) {
+//                 bestValue = v;
+//                 best = attack;
+//             }
+//         }
+//         return best != null ? best : Action.fire(0, 0); //that's a dumb way to deal with no best attack problem but well, that's a dumb function
+//     }
+
+//     // ------------------------------------------------------------------ OR node
+
+//     /** Value of belief state b when we still have `depth` attacks to look ahead. */
+//     private double orValue(BeliefState b, int depth) {
+//         if (b.isWon()) return WIN_VALUE;
+//         if (depth == 0) return evaluate(b.getScore(), b.getNbrOfSunkBoats(), b.getNbrOfStates());
+
+//         double best = Double.NEGATIVE_INFINITY;
+//         for (Action attack : b.getAttacks()) {
+//             best = Math.max(best, andValue(b, attack, depth));   // OR = max
+//         }
+//         return best;
+//     }
+
+//     // ------------------------------------------------------------------ AND node
+
+//     /** Expected value of performing `attack` from belief state b with `depth` attacks left (depth >= 1). */
+//     private double andValue(BeliefState b, Action attack, int depth) {
+//         boolean lastLevel = (depth == 1);
+
+//         // At the last level the children are only evaluated, we don't need to build belief states
+//         // extendsBeliefStateFast() does everything as extendsBeliefState EXCEPT actually building a new belief state
+//         Result r;
+//         if (lastLevel) {
+//             r = b.extendsBeliefStateFast(attack);
+//         } else {
+//             r = b.extendsBeliefState(attack);
+//         } // we can rewrite that with ? : in one line but it's more readable like this
+
+//         double expected = 0;
+//         for (int i = 0; i < r.size(); i++) {
+//             double v;
+//             if (r.isWon(i)) {
+//                 v = WIN_VALUE;
+//             } else if (lastLevel) {
+//                 v = evaluate(r.getScore(i), r.getNbrOfSunkBoats(i), r.getNbrOfStates(i));
+//             } else {
+//                 v = orValue(r.getBeliefState(i).predict(), depth - 1);  // .predict() adds the grids a silent move of opponent could create
+//             }
+//             expected += r.getProbability(i) * v;                 // AND = expectation
+//         }
+//         return expected;
+//     }
+
+//     // ------------------------------------------------------------------ evaluation of a leaf
+
+//     // Random one Claude gave, obv we'll have to make a better decision, I'm working on it now
+//     private double evaluate(int score, int sunkBoats, double nStates) {
+//         return 10.0 * score - Math.log(1.0 + nStates);
+//     }
+// }
