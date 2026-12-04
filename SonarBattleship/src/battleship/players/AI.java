@@ -122,7 +122,9 @@ public final class AI {
     }
 }
 
-/* (S) - very basic still recursive, and only looks at immediate result (btw works great too bad it's not what we need)
+/* (S) Still recursive (I think doing iterative won't really save us), but added pruning of highly unlikely states,
+reduced branching factor for K_FIRE + K_sonar actions, added a very naive depth change (1 if state too big, DEPTH otherwise)
+
 If you want to execute it, comment the class above, uncomment this one (cmd + / for both actions) and change the name  "AI_S" to just "AI",
 I made extra precautions so that no one would confuse the classes accidentally
    (/S)
