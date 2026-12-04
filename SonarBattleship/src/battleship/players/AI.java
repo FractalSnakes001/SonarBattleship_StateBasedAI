@@ -10,58 +10,53 @@ import battleship.belief.Result; // (S) I added this one maybe it's not needed, 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
+import java.util.ArrayList;
+import java.util.List;
 
+// /**
+//  *  (P)
+//     *  (See the Notes.md file i left this here in case people do not see it)
+//         Since our algo must be fast here are some constraints:
 
+//             - No recursion / Bottom-up & iterative style only if possible.
 
-/**
- *  (P)
-    *  (See the Notes.md file i left this here in case people do not see it)
-        Since our algo must be fast here are some constraints:
+//         For the algo, We have so many states that we must use a depth limit or/and even time 
+//         limit since we need to be under 5s per move (both attack + defense).
 
-            - No recursion / Bottom-up & iterative style only if possible.
+//         We are limited to a AND-OR algorithm, Minimax from the course is a bad idea. 
+//         unless we rework it, it does not take into account non-determinism.
+//         We should use the probabilty to guide our state exploration. i would go towards ExpectiMax
 
-        For the algo, We have so many states that we must use a depth limit or/and even time 
-        limit since we need to be under 5s per move (both attack + defense).
+//         We need to also need find some Evaluation function 
 
-        We are limited to a AND-OR algorithm, Minimax from the course is a bad idea. 
-        unless we rework it, it does not take into account non-determinism.
-        We should use the probabilty to guide our state exploration. i would go towards ExpectiMax
-        
-        We need to also need find some Evaluation function 
+//         We can customily prune the tree as we need. ex: no sonar on the edges (makes no sense)
 
-        We can customily prune the tree as we need. ex: no sonar on the edges (makes no sense)
+//         We can "cheat" by pre-calculating some information/ compressing it and putting 
+//         inside the javafile. Pretty sure it is allowed. We just need to explain it on the oral defense.
+//         ex: Best 2 initial moves both in defense and attack.
 
-        We can "cheat" by pre-calculating some information/ compressing it and putting 
-        inside the javafile. Pretty sure it is allowed. We just need to explain it on the oral defense.
-        ex: Best 2 initial moves both in defense and attack.
+//         We can start easy then slowly add optimizations everywhere to minimize our time.
 
-        We can start easy then slowly add optimizations everywhere to minimize our time.
+//         It is a bonus, but it will probably count for the marks so lets also code the bonus AI. 
+//         probably MonteCarlo Search imo
+//     (/P)
+//  * 
+//  */
 
-        It is a bonus, but it will probably count for the marks so lets also code the bonus AI. 
-        probably MonteCarlo Search imo
-    (/P)
- * 
- */
+// /**
+//  * (P)
+//  *      - Added some basic private information we will be using everywhere
+//  *      - Also we have a HashMap that is our cache if we want to store info between turns
+//  * (/P)
+//  * AI
+//  */
 
-
-/**
- * (P)
- *      - Added some basic private information we will be using everywhere
- *      - Also we have a HashMap that is our cache if we want to store info between turns
- * (/P)
- * AI
- */
-
-
-/**
- * YOUR AI. This is the only file you must complete. Your whole AI must be contained in this class: you may add
- * fields, methods and nested classes to it, but no other class outside it. A new AI object is created for each
- * game.
- */
+// /**
+//  * YOUR AI. This is the only file you must complete. Your whole AI must be contained in this class: you may add
+//  * fields, methods and nested classes to it, but no other class outside it. A new AI object is created for each
+//  * game.
+//  */
 public final class AI {
-
-    
-
 
     // Some basic info that will be static:
     private static final int N = 7;
@@ -69,11 +64,9 @@ public final class AI {
     private static final int[] BOAT_LENGTHS = {4, 3, 2, 2};
     private static final int MAX_ACTIONS = 200;
 
-
     //non static (diff everyturn or game):
     private int turnCount = 0;
     private int Sunk_Boats = 0;
-    
 
     //We can cache into a hash table values that we have alredy checked, to avoid repeated calculations
     private final Map<BeliefState, Double> cache = new HashMap<>();
@@ -102,8 +95,6 @@ public final class AI {
      * then pick the best one.
      */
 
-
-
     /**
      * Chooses where to place your boats at the beginning of a game (your fleet and your sonar boat).
      * By default they are placed at random; you may change this.
@@ -113,9 +104,6 @@ public final class AI {
     public Placement placeBoats(Config cfg, Random rnd) {
         return Placement.random(cfg, rnd);
     }
-
-
-
 
     /**
      * Chooses your next action: an optional silent move of one of your boats, and an attack (FIRE or SONAR).
@@ -134,8 +122,6 @@ public final class AI {
     }
 }
 
-
-
 /* (S) - very basic still recursive, and only looks at immediate result (btw works great too bad it's not what we need)
 If you want to execute it, comment the class above, uncomment this one (cmd + / for both actions) and change the name  "AI_S" to just "AI",
 I made extra precautions so that no one would confuse the classes accidentally
@@ -144,59 +130,90 @@ I made extra precautions so that no one would confuse the classes accidentally
 
 // public final class AI_S {
 
-//     /** Number of our own attacks the search looks ahead. 1 = look only at the immediate result of an attack. */
-//     private static final int DEPTH = 1;
+//     /**
+//      * Number of our own attacks the search looks ahead. 1 = look only at the
+//      * immediate result of an attack.
+//      */
+//     private static final int DEPTH = 4;
+//     private static final double PROB_CUTOFF = 0.02;
+
+//     private static final int BIG_STATE = 30000;
+//     private static final int K_FIRE = 5;    // how many rocket squares we keep
+//     private static final int K_SONAR = 4;   // how many sonar centres we keep
 
 //     /** Value of a belief state in which every enemy boat is sunk. */
 //     private static final double WIN_VALUE = 1_000_000;
 
-//     // ------------------------------------------------------------------ placement currently random
+//     private int percepts_pruned = 0;
+//     private int percepts_seen = 0;
+
+//     // ------------------------------------------------------------------ placement
+//     // currently random
 //     public Placement placeBoats(Config cfg, Random rnd) {
 //         return Placement.random(cfg, rnd);
 //     }
 
-//     // ------------------------------------------------------------------ main entry point
+//     // ------------------------------------------------------------------ main entry
+//     // point
 
 //     /**
-//      * Step 1 only: the best attack found by the AND-OR search. No silent move is added.
+//      * Step 1 only: the best attack found by the AND-OR search. No silent move is
+//      * added.
 //      */
-//     public Action findNextMove(GameView view, BeliefState beliefState, BeliefState opponentBeliefState) {
+//     public Action findNextMove(GameView view, BeliefState b, BeliefState opponent_b) {
+//         percepts_pruned = 0;
+//         percepts_seen = 0;
+//         int depth = (b.getNbrOfStates() > BIG_STATE) ? 1 : DEPTH;
 //         Action best = null;
 //         double bestValue = Double.NEGATIVE_INFINITY;
 
 //         // Root = OR node: try every attack, keep the one with the highest AND value.
-//         for (Action attack : beliefState.getAttacks()) {
-//             double v = andValue(beliefState, attack, DEPTH);
+//         for (Action attack : topAttacks(b)) {
+//             double v = andValue(b, attack, depth);
 //             if (v > bestValue) {
 //                 bestValue = v;
 //                 best = attack;
 //             }
 //         }
-//         return best != null ? best : Action.fire(0, 0); //that's a dumb way to deal with no best attack problem but well, that's a dumb function
+//         // Debug print: remove it before handing in.
+//         // System.out.println("Turn " + view.turn
+//         //         + " | states=" + (long) b.getNbrOfStates()
+//         //         + " | depth=" + depth
+//         //         + " | percepts pruned " + percepts_pruned + " out of " + percepts_seen
+//         //         + " | chose " + best);
+
+//         return best != null ? best : Action.fire(0, 0); // that's a dumb way to deal with no best attack problem but it's okay
 //     }
 
 //     // ------------------------------------------------------------------ OR node
 
 //     /** Value of belief state b when we still have `depth` attacks to look ahead. */
 //     private double orValue(BeliefState b, int depth) {
-//         if (b.isWon()) return WIN_VALUE;
-//         if (depth == 0) return evaluate(b.getScore(), b.getNbrOfSunkBoats(), b.getNbrOfStates());
+//         if (b.isWon())
+//             return WIN_VALUE;
+//         if (depth == 0)
+//             return evaluate(b.getScore(), b.getNbrOfSunkBoats(), b.getNbrOfStates());
 
 //         double best = Double.NEGATIVE_INFINITY;
-//         for (Action attack : b.getAttacks()) {
-//             best = Math.max(best, andValue(b, attack, depth));   // OR = max
+//         for (Action attack : topAttacks(b)) {
+//             best = Math.max(best, andValue(b, attack, depth)); // OR = max
 //         }
 //         return best;
 //     }
 
 //     // ------------------------------------------------------------------ AND node
 
-//     /** Expected value of performing `attack` from belief state b with `depth` attacks left (depth >= 1). */
+//     /**
+//      * Expected value of performing `attack` from belief state b with `depth`
+//      * attacks left (depth >= 1).
+//      */
 //     private double andValue(BeliefState b, Action attack, int depth) {
 //         boolean lastLevel = (depth == 1);
 
-//         // At the last level the children are only evaluated, we don't need to build belief states
-//         // extendsBeliefStateFast() does everything as extendsBeliefState EXCEPT actually building a new belief state
+//         // At the last level the children are only evaluated, we don't need to build
+//         // belief states
+//         // extendsBeliefStateFast() does everything as extendsBeliefState EXCEPT
+//         // actually building a new belief state
 //         Result r;
 //         if (lastLevel) {
 //             r = b.extendsBeliefStateFast(attack);
@@ -212,17 +229,101 @@ I made extra precautions so that no one would confuse the classes accidentally
 //             } else if (lastLevel) {
 //                 v = evaluate(r.getScore(i), r.getNbrOfSunkBoats(i), r.getNbrOfStates(i));
 //             } else {
-//                 v = orValue(r.getBeliefState(i).predict(), depth - 1);  // .predict() adds the grids a silent move of opponent could create
-//             }
-//             expected += r.getProbability(i) * v;                 // AND = expectation
+//                 percepts_seen++;
+//                 if (r.getProbability(i) <= PROB_CUTOFF) {
+//                     percepts_pruned++;
+//                     v = evaluate(r.getScore(i), r.getNbrOfSunkBoats(i), r.getNbrOfStates(i));
+//                 } else {
+//                     v = orValue(r.getBeliefState(i).predict(), depth - 1);
+//                 }
+//             } // <-- closes the if / else-if / else chain
+//             expected += r.getProbability(i) * v; // <-- now runs for every percept
 //         }
 //         return expected;
 //     }
 
-//     // ------------------------------------------------------------------ evaluation of a leaf
+//     // ------------------------------------------------------------------ evaluation
+//     // of a leaf
 
-//     // Random one Claude gave, obv we'll have to make a better decision, I'm working on it now
+//     // Random one Claude gave, obv we'll have to make a better decision, I'm working
+//     // on it now
 //     private double evaluate(int score, int sunkBoats, double nStates) {
 //         return 10.0 * score - Math.log(1.0 + nStates);
 //     }
+
+//     /* CUTTING BRANCHING FACTOR: instead of looking through all attacks, we only look at best K_FIRE rocket attacks and K_SONAR sonar attacks */
+// private List<Action> topAttacks(BeliefState b) {
+//     List<Action> result = new ArrayList<>();
+
+//     // --- Rockets: score of a square = chance that a rocket there hits a new boat part 
+//     double[][] intact = b.getIntactBoatProbabilities();
+//     double[][] fireScore = new double[7][7];          // our own copy to modify safely
+//     for (int r = 0; r < 7; r++) {
+//         for (int c = 0; c < 7; c++) {
+//             fireScore[r][c] = intact[r][c];
+//         }
+//     }
+
+//     /* for K_FIRE times, scan the whole grid and choose 1 best action. Action.fire(bestR, bestC) creates a rocket attack and we add
+//     it to result. We mark the taken attack space as -1 to indicate that it's taken */
+//     for (int k = 0; k < K_FIRE; k++) {
+//         int bestR = -1, bestC = -1;
+//         double bestS = 1e-9;                           // ignore squares with probability ~0
+//         for (int r = 0; r < 7; r++) {
+//             for (int c = 0; c < 7; c++) {
+//                 if (fireScore[r][c] > bestS) {
+//                     bestS = fireScore[r][c];
+//                     bestR = r;
+//                     bestC = c;
+//                 }
+//             }
+//         }
+//         if (bestR == -1) break;                        // nothing left worth firing at
+//         result.add(Action.fire(bestR, bestC));
+//         fireScore[bestR][bestC] = -1;                  // mark as taken
+//     }
+
+//     /* We get proba that the square holds any part of the boat, we calculate "usefullness" score with p(1-p)
+//     because if p is 0 or 1 - we already know the answer so it's useless to check with sonar. We then loop K_SONAR times
+//     over array to get best usefull scores and add them to results */
+//     if (b.isSonarAvailable()) {
+//         double[][] boat = b.getBoatProbabilities(); // chance that the square holds any part of boat
+//         double[][] sonarScore = new double[7][7]; // how 'useful' a sonar attack centered on [r][c] will be
+//         for (int r = 0; r < 7; r++) {
+//             for (int c = 0; c < 7; c++) {
+//                 double s = 0;
+//                 for (int dr = -1; dr <= 1; dr++) { // looping over 3*3 grid (-1, 0, 1)
+//                     for (int dc = -1; dc <= 1; dc++) {
+//                         int rr = r + dr, cc = c + dc; // calculate each square position
+//                         if (rr < 0 || rr > 6 || cc < 0 || cc > 6) continue;   // if it's outside the grid - no boat, continue
+//                         s += boat[rr][cc] * (1.0 - boat[rr][cc]); //usefullness score: p(1-p) (if p is 1 or 0 it's useless to land there a sonar)
+//                     }
+//                 }
+//                 sonarScore[r][c] = s;
+//             }
+//         }
+//         for (int k = 0; k < K_SONAR; k++) {
+//             int bestR = -1, bestC = -1;
+//             double bestS = 1e-9;
+//             for (int r = 0; r < 7; r++) {
+//                 for (int c = 0; c < 7; c++) {
+//                     if (sonarScore[r][c] > bestS) {
+//                         bestS = sonarScore[r][c];
+//                         bestR = r;
+//                         bestC = c;
+//                     }
+//                 }
+//             }
+//             if (bestR == -1) break;
+//             result.add(Action.sonar(bestR, bestC));
+//             sonarScore[bestR][bestC] = -1;
+//         }
+//     }
+
+//     // Safety (not returning empty lists)
+//     if (result.isEmpty()) {
+//         result.add(b.getAttacks().get(0));
+//     }
+//     return result;
+// }
 // }
