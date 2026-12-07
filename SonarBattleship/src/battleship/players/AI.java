@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 // /**
@@ -138,7 +139,7 @@ public final class AI {
      */
     private static final double PROB_CUTOFF = 0.02;
     private static final long TIME_LIMIT_MS = 2000;
-    private static final int MAX_DEPTH = 15;
+    private static final int MAX_DEPTH = 10;
 
     private static final double W_P = 10.0; // weight of the points
     private static final double W_S = 5.0; // penalty while the enemy sonar is alive
@@ -171,29 +172,34 @@ public final class AI {
 
     // places sonar in a random corner
     public Placement placeBoats(Config cfg, Random rnd) {
-        // 1. sonar boat in a random corner
+        // the 4 corners: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right
+        List<Integer> corners = new ArrayList<>(List.of(0, 1, 2, 3));
+        Collections.shuffle(corners, rnd); // random assignment of boats to corners
+
+        // battleship, cruiser, destroyer each get one corner, with a random orientation
+        List<Placement.Spot> fleet = new ArrayList<>();
+        for (int i = 0; i < cfg.fleet.length; i++) {
+            fleet.add(cornerSpot(cfg, corners.get(i), cfg.fleet[i], rnd.nextBoolean()));
+        }
+        // the sonar boat gets the last corner
+        Placement.Spot sonar = cornerSpot(cfg, corners.get(cfg.fleet.length), cfg.sonarBoatLength, rnd.nextBoolean());
+
+        Placement p = new Placement(fleet, sonar);
+        if (p.check(cfg) == null)
+            return p; // null means the placement is valid
+        return Placement.random(cfg, rnd); // safety net, should never be needed
+    }
+
+    /**
+     * A boat of length len that covers the given corner, horizontal or vertical.
+     */
+    private Placement.Spot cornerSpot(Config cfg, int corner, int len, boolean horizontal) {
         int last = cfg.size - 1;
-        int len = cfg.sonarBoatLength;
-        boolean top = rnd.nextBoolean();
-        boolean left = rnd.nextBoolean();
-        boolean horizontal = rnd.nextBoolean();
+        boolean top = corner < 2; // corners 0 and 1 are at the top
+        boolean left = corner % 2 == 0; // corners 0 and 2 are on the left
         int row = top ? 0 : (horizontal ? last : last - len + 1);
         int col = left ? 0 : (horizontal ? last - len + 1 : last);
-        Placement.Spot sonar = new Placement.Spot(row, col, horizontal);
-
-        // 2. mark its squares as used, then place the fleet randomly on the free
-        // squares
-        boolean[][] used = new boolean[cfg.size][cfg.size];
-        Placement.mark(used, sonar, len);
-
-        List<Placement.Spot> fleet = new ArrayList<>();
-        for (int boatLen : cfg.fleet) {
-            List<Placement.Spot> free = Placement.freeSpots(cfg, used, boatLen);
-            Placement.Spot s = free.get(rnd.nextInt(free.size()));
-            Placement.mark(used, s, boatLen);
-            fleet.add(s);
-        }
-        return new Placement(fleet, sonar);
+        return new Placement.Spot(row, col, horizontal);
     }
 
     // ------------------------------------------------------------------ main entry
