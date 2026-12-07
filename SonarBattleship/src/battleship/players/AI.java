@@ -289,6 +289,37 @@ public final class AI {
 }
 
     // ------------------------------------------------------------------ AND node
+    // --- memoization: have we already computed this (belief state, depth)? ---
+    boolean cacheable = b.getNbrOfStates() <= CACHE_MAX_STATES;
+    if (cacheable) {
+        Double known = cacheFor(depth).get(b);
+        if (known != null) {
+            cacheHits++;
+            return known;                      // reuse the stored value
+        }
+        cacheMisses++;
+    }
+
+    // --- not stored: compute it as before ---
+    double best = Double.NEGATIVE_INFINITY;
+    for (Action attack : topAttacks(b)) {
+        checkTime();
+        best = Math.max(best, andValue(b, attack, depth));   // OR = max
+    }
+
+    // --- store it (only reached if no TimeUp was thrown, so the value is complete) ---
+    if (cacheable) {
+        if (cacheSize >= CACHE_MAX_ENTRIES) {
+            clearCache();
+        }
+        if (cacheFor(depth).put(b, best) == null) {
+            cacheSize++;                       // put returns null when the key was new
+        }
+    }
+    return best;
+}
+
+    // ------------------------------------------------------------------ AND node
 
     /**
      * Expected value of performing `attack` from belief state b with `depth`
