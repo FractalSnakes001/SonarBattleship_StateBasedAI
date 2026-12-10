@@ -3,6 +3,7 @@ package battleship.players;
 import battleship.belief.BeliefState;
 import battleship.belief.Result;
 import battleship.engine.Action;
+import battleship.engine.Board;
 import battleship.engine.Config;
 import battleship.engine.GameView;
 import battleship.engine.Placement;
@@ -17,10 +18,10 @@ import java.util.Random;
 import java.util.Set;
 
 /**
-
+ * MON IA pour Sonar Battleship.
  *
- * Attaque = recherche AND-OR en profondeur limitée sur les états de croyance, avec approfondissement itératif
- * sous un budget de temps.
+ * Étape 1, attaque : recherche AND-OR en profondeur limitée sur les états de croyance, avec approfondissement
+ * itératif sous un budget de temps.
  *  - Nœud OR  : un état de croyance dans lequel je choisis une attaque -> MAX sur les attaques.
  *  - Nœud AND : les percepts d'une attaque (RESULT)                    -> ESPÉRANCE sur les percepts, pondérée
  *               par leurs probabilités. Le percept n'est pas choisi par un adversaire : il est déterminé par une
@@ -33,6 +34,12 @@ import java.util.Set;
  *    qu'une victoire retardée).
  *  - Anti-boucle : PREDICT peut ramener l'état de croyance à un état déjà rencontré ; une attaque déjà jouée
  *    depuis cet état de croyance exact n'est pas rejouée (élagage des états répétés, cours 8).
+ *
+ * Étape 2, protection des bateaux :
+ *  - Placement (placeBoats) : on tire plusieurs placements au hasard et on garde ceux pour lesquels un seul sonar
+ *    de l'adversaire révèle le moins de cases de bateau possible.
+ *  - Déplacement caché (chooseMove) : parmi les déplacements autorisés, on joue celui qui place nos bateaux là où
+ *    l'adversaire les croit le moins, d'après son état de croyance sur notre grille.
  */
 public final class AI {
 
@@ -63,6 +70,17 @@ public final class AI {
     /** Au-dessus de ce nombre d'états, pas de recherche plus profonde qu'un coup (à calibrer avec Arena -csv). */
     private static final double DEEP_STATES = 2e5;
 
+    // ------------------------------------------------------------------ paramètres de la protection (étape 2)
+
+    /** Taille de la grille (7x7). */
+    private static final int TAILLE = 7;
+    /** Nombre de bateaux : cuirassé, croiseur, destroyer et bateau sonar. */
+    private static final int NB_BATEAUX = 4;
+    /** Nombre de placements tirés au hasard avant d'en choisir un. */
+    private static final int ECHANTILLONS = 300;
+    /** Nombre minimal de bateaux qui doivent pouvoir bouger au départ (sinon les déplacements cachés ne servent à rien). */
+    private static final int MIN_MOBILES = 3;
+
     // ------------------------------------------------------------------ état
 
     private final Random rnd = new Random();
@@ -81,26 +99,133 @@ public final class AI {
         TimeUp() { super(null, null, false, false); }
     }
 
-    // ------------------------------------------------------------------ placement (étape 2, plus tard)
+    // ------------------------------------------------------------------ étape 2 : placement
 
-    /** Placement initial des bateaux : pour l'instant, au hasard. */
+    /**
+     * Placement initial des bateaux. Un seul sonar de l'adversaire révèle, pour chaque case de la zone 3x3, s'il y a
+     * un bateau : plus nos bateaux sont groupés, plus un sonar bien placé en révèle d'un coup. On tire donc
+     * ECHANTILLONS placements au hasard, on écarte ceux où moins de MIN_MOBILES bateaux peuvent bouger, et on garde
+     * au hasard l'un de ceux où le meilleur sonar possible révèle le moins de cases de bateau (voir expositionSonar).
+     * Le choix au hasard parmi les meilleurs évite que l'adversaire puisse prévoir notre placement.
+     */
     public Placement placeBoats(Config cfg, Random rnd) {
-        return Placement.random(cfg, rnd);
+        List<Placement> meilleurs = new ArrayList<>();
+        int meilleureExposition = Integer.MAX_VALUE;
+        for (int k = 0; k < ECHANTILLONS; k++) {
+            Placement pl = Placement.random(cfg, rnd);
+            Board b = Board.fromPlacement(cfg, pl);
+            if (nbBateauxMobiles(b) < MIN_MOBILES) continue;
+            int expo = expositionSonar(b);
+            if (expo < meilleureExposition) {
+                meilleureExposition = expo;
+                meilleurs.clear();
+                meilleurs.add(pl);
+            } else if (expo == meilleureExposition) {
+                meilleurs.add(pl);
+            }
+        }
+        if (meilleurs.isEmpty()) return Placement.random(cfg, rnd);   // secours : placement au hasard
+        return meilleurs.get(rnd.nextInt(meilleurs.size()));
+    }
+
+    /** Nombre de bateaux de la grille qui peuvent bouger d'une case dans au moins un sens. */
+    private static int nbBateauxMobiles(Board b) {
+        int n = 0;
+        for (int i = 0; i < NB_BATEAUX; i++) if (b.canMove(i, 1) || b.canMove(i, -1)) n++;
+        return n;
+    }
+
+    /**
+     * Exposition d'une grille à un sonar : nombre maximal de cases de bateau contenues dans une zone 3x3, en
+     * essayant toutes les cibles possibles. C'est ce que révélerait le meilleur sonar de l'adversaire.
+     */
+    private static int expositionSonar(Board b) {
+        int pire = 0;
+        for (int r = 0; r < TAILLE; r++)
+            for (int c = 0; c < TAILLE; c++) {
+                int n = 0;
+                for (int dr = -1; dr <= 1; dr++)
+                    for (int dc = -1; dc <= 1; dc++) {
+                        int rr = r + dr, cc = c + dc;
+                        if (rr < 0 || rr >= TAILLE || cc < 0 || cc >= TAILLE) continue;
+                        if (b.shipAt(rr, cc) != null) n++;
+                    }
+                pire = Math.max(pire, n);
+            }
+        return pire;
     }
 
     // ------------------------------------------------------------------ point d'entrée
 
-    /** Choisit la prochaine action : une attaque, sans déplacement caché pour l'instant. */
+    /**
+     * Choisit la prochaine action : une attaque (étape 1), éventuellement précédée d'un déplacement caché d'un de
+     * nos bateaux (étape 2). Ni l'attaque ni le déplacement ne sont inventés : ils viennent des listes autorisées
+     * du moteur (getAttacks et getMoves), donc l'action renvoyée est toujours légale.
+     */
     public Action findNextMove(GameView view, BeliefState beliefState, BeliefState opponentBeliefState) {
         deadline = System.nanoTime() + BUDGET_NS;   // première ligne : tout ce qui suit est dans le budget
         if (sMax < 0) sMax = maxScore(view.config);
+        Action attaque;
         try {
-            Action a = searchAttack(beliefState);
-            remember(beliefState, a);
-            return a;
+            attaque = searchAttack(beliefState);
+            remember(beliefState, attaque);
         } catch (RuntimeException e) {
-            return fallbackAttack(beliefState);
+            attaque = fallbackAttack(beliefState);
         }
+        try {
+            return chooseMove(view, attaque, opponentBeliefState);
+        } catch (RuntimeException e) {
+            return attaque;   // en cas de problème, on attaque sans déplacer
+        }
+    }
+
+    // ------------------------------------------------------------------ étape 2 : déplacement caché
+
+    /**
+     * Choisit le déplacement caché à joindre à l'attaque (ou aucun). L'adversaire n'observe jamais nos déplacements,
+     * mais son état de croyance sur notre grille nous dit où il croit que nos bateaux sont : pour chaque case,
+     * getIntactBoatProbabilities donne la probabilité qu'il attribue à une partie intacte de l'un de nos bateaux.
+     * On applique d'abord predict(), parce que son prochain tour viendra après notre déplacement éventuel.
+     *
+     * Pour chaque déplacement autorisé (getMoves), on calcule le coût de la grille obtenue : la somme, sur nos cases
+     * de bateau encore intactes, de ces probabilités (voir coutExposition). Un coût élevé veut dire que nos bateaux
+     * sont là où l'adversaire s'attend à les trouver. On joue le déplacement de plus faible coût, mais seulement
+     * s'il fait mieux que de ne pas bouger.
+     */
+    private Action chooseMove(GameView view, Action attack, BeliefState opp) {
+        List<Action> moves = view.myBoard.getMoves(attack);   // le premier élément est l'attaque sans déplacement
+        if (moves.size() <= 1) return attack;
+        // predict() sur un état de croyance énorme serait trop lent : dans ce cas on garde l'état tel quel
+        BeliefState vue = opp.getNbrOfStates() <= HUGE_STATES ? opp.predict() : opp;
+        double[][] p = vue.getIntactBoatProbabilities();
+        double coutSansBouger = coutExposition(view.myBoard, p);
+        double meilleurCout = coutSansBouger;
+        Action meilleur = attack;
+        for (int i = 1; i < moves.size(); i++) {
+            double cout = coutExposition(view.myBoard.afterMove(moves.get(i)), p);
+            if (cout < meilleurCout - 1e-9) {
+                meilleurCout = cout;
+                meilleur = moves.get(i);
+            }
+        }
+        return meilleur;
+    }
+
+    /**
+     * Coût d'une grille : somme, sur les cases de nos bateaux qui sont encore intactes, de la probabilité que
+     * l'adversaire leur attribue (p[ligne][colonne]). Les bateaux coulés et les cases déjà touchées sont ignorés :
+     * l'adversaire sait déjà où ils sont.
+     */
+    private static double coutExposition(Board b, double[][] p) {
+        double cout = 0;
+        for (int i = 0; i < NB_BATEAUX; i++) {
+            if (b.boat(i).isSunk()) continue;
+            for (int j = 0; j < b.boat(i).length(); j++) {
+                if (b.boat(i).isDamaged(j)) continue;
+                cout += p[b.boat(i).cellRow(j)][b.boat(i).cellCol(j)];
+            }
+        }
+        return cout;
     }
 
     // ------------------------------------------------------------------ étape 1 : attaque
@@ -316,7 +441,7 @@ public final class AI {
                     if (p[r][c] > bp) { bp = p[r][c]; br = r; bc = c; }
             return Action.fire(br, bc);
         } catch (RuntimeException e) {
-            return Action.fire(rnd.nextInt(7), rnd.nextInt(7));
+            return Action.fire(rnd.nextInt(TAILLE), rnd.nextInt(TAILLE));
         }
     }
 
@@ -358,6 +483,12 @@ public final class AI {
         for (double x : v) m = Math.max(m, x);
         return m;
     }
+
+    /** Logarithme en base 2. */
+    private static double log2(double x) {
+        return Math.log(x) / Math.log(2);
+    }
+}
 
     /** Logarithme en base 2. */
     private static double log2(double x) {
