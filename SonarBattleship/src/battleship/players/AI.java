@@ -137,8 +137,8 @@ public final class AI {
      * Number of our own attacks the search looks ahead. 1 = look only at the
      * immediate result of an attack.
      */
-    private static final double PROB_CUTOFF = 0.02;
-    private static final long TIME_LIMIT_MS = 2000;
+    private static final double PROB_CUTOFF = 0.03;
+    private static final long TIME_LIMIT_MS = 3500;
     private static final int MAX_DEPTH = 10;
 
     private static final double W_P = 10.0; // weight of the points
@@ -170,7 +170,7 @@ public final class AI {
     // return Placement.random(cfg, rnd);
     // }
 
-    // places sonar in a random corner
+    // place eachboat in a random corner
     public Placement placeBoats(Config cfg, Random rnd) {
         // the 4 corners: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right
         List<Integer> corners = new ArrayList<>(List.of(0, 1, 2, 3));
@@ -234,7 +234,7 @@ public final class AI {
         } catch (TimeUp e) {
 
         }
-        // Debug print: remove it before handing in.
+        //Debug print: remove it before handing in.
         // System.out.println("Turn " + view.turn
         // + " | states=" + (long) b.getNbrOfStates()
         // + " | depth reached=" + depthReached
